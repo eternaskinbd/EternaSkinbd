@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>EtérnaSkin Business Manager</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; background: #ffe6f0; margin: 0; padding: 20px; }
+  h1 { text-align: center; color: #d63384; }
+  .panel { background: white; padding: 15px; margin: 15px 0; border-radius: 12px; box-shadow: 0px 2px 6px rgba(0,0,0,0.1); }
+  input, select, button { padding: 8px; margin: 5px; border-radius: 6px; border: 1px solid #ccc; }
+  button { background: #d63384; color: white; border: none; cursor: pointer; }
+  button:hover { background: #a32363; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { padding: 8px; border: 1px solid #ddd; text-align: center; }
+  th { background: #f8d7e5; }
+</style>
+</head>
+<body>
+
+<h1>✨ EtérnaSkin Business Manager ✨</h1>
+
+<div class="panel">
+  <h2>➕ Add Product (SKU)</h2>
+  <input type="text" id="productName" placeholder="Product Name">
+  <input type="number" id="buyingPrice" placeholder="Buying Price">
+  <button onclick="addProduct()">Add Product</button>
+  <table id="productTable">
+    <tr><th>Product</th><th>Buying Price</th></tr>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>💰 Add Sale</h2>
+  <input type="text" id="customerName" placeholder="Customer Name">
+  <select id="saleProduct"></select>
+  <input type="number" id="saleAmount" placeholder="Sale Price">
+  <button onclick="addSale()">Add Sale</button>
+  <table id="salesTable">
+    <tr><th>Date</th><th>Customer</th><th>Product</th><th>Sale Price</th><th>Profit</th></tr>
+  </table>
+  <button onclick="generateCustomerMemo()">Generate Customer Memo PDF</button>
+</div>
+
+<div class="panel">
+  <h2>📉 Add Expense</h2>
+  <input type="text" id="expenseCategory" placeholder="Category">
+  <input type="number" id="expenseAmount" placeholder="Amount">
+  <button onclick="addExpense()">Add Expense</button>
+  <table id="expenseTable">
+    <tr><th>Date</th><th>Category</th><th>Amount</th></tr>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>📊 Add Investment</h2>
+  <input type="text" id="investmentNote" placeholder="Investment Note">
+  <input type="number" id="investmentAmount" placeholder="Amount">
+  <button onclick="addInvestment()">Add Investment</button>
+  <table id="investmentTable">
+    <tr><th>Date</th><th>Note</th><th>Amount</th></tr>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>📑 Reports</h2>
+  <button onclick="setFilter('daily')">Daily</button>
+  <button onclick="setFilter('monthly')">Monthly</button>
+  <button onclick="setFilter('yearly')">Yearly</button>
+  <button onclick="downloadPDF()">⬇ Download PDF</button>
+  <div id="reportOutput"></div>
+</div>
+
+<!-- Firebase + Firestore -->
+<script type="module">
+  // Import Firebase
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js";
+  import { getFirestore, collection, addDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js";
+
+  // Your Firebase config
+  const firebaseConfig = {
+    apiKey: "AIzaSyCg4l4w8No2cXn6-0X0FqpQysMh7VI4Ln0",
+    authDomain: "eternaskin-76e31.firebaseapp.com",
+    projectId: "eternaskin-76e31",
+    storageBucket: "eternaskin-76e31.firebasestorage.app",
+    messagingSenderId: "512117198261",
+    appId: "1:512117198261:web:a85bf1bb9d406a10189dfc"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // ====== Firestore Functions ======
+
+  // Load data from Firestore on page load
+  async function loadData() {
+    await loadProducts();
+    await loadSales();
+    await loadExpenses();
+    await loadInvestments();
+  }
+
+  async function loadProducts() {
+    const snapshot = await getDocs(collection(db, "products"));
+    products = [];
+    snapshot.forEach(doc => products.push(doc.data()));
+    updateProductTable();
+    updateSaleDropdown();
+  }
+
+  async function loadSales() {
+    const snapshot = await getDocs(collection(db, "sales"));
+    sales = [];
+    snapshot.forEach(doc => sales.push(doc.data()));
+    // convert Firestore timestamps
+    sales.forEach(s => s.date = s.date?.toDate ? s.date.toDate() : new Date(s.date));
+    updateSalesTable();
+  }
+
+  async function loadExpenses() {
+    const snapshot = await getDocs(collection(db, "expenses"));
+    expenses = [];
+    snapshot.forEach(doc => expenses.push(doc.data()));
+    expenses.forEach(e => e.date = e.date?.toDate ? e.date.toDate() : new Date(e.date));
+    updateExpenseTable();
+  }
+
+  async function loadInvestments() {
+    const snapshot = await getDocs(collection(db, "investments"));
+    investments = [];
+    snapshot.forEach(doc => investments.push(doc.data()));
+    investments.forEach(i => i.date = i.date?.toDate ? i.date.toDate() : new Date(i.date));
+    updateInvestmentTable();
+  }
+
+  // Add Product
+  window.addProduct = async function() {
+    const name = document.getElementById("productName").value;
+    const price = Number(document.getElementById("buyingPrice").value);
+    if (!name || !price) return;
+    await addDoc(collection(db, "products"), { name, price });
+    await loadProducts();
+  };
+
+  // Add Sale
+  window.addSale = async function() {
+    const customer = document.getElementById("customerName").value;
+    const index = document.getElementById("saleProduct").value;
+    const amount = Number(document.getElementById("saleAmount").value);
+    if (!customer || index === "" || !amount) return;
+    const product = products[index];
+    const profit = amount - product.price;
+    await addDoc(collection(db, "sales"), {
+      date: serverTimestamp(),
+      customer,
+      product: product.name,
+      amount,
+      profit
+    });
+    await loadSales();
+  };
+
+  // Add Expense
+  window.addExpense = async function() {
+    const category = document.getElementById("expenseCategory").value;
+    const amount = Number(document.getElementById("expenseAmount").value);
+    if (!category || !amount) return;
+    await addDoc(collection(db, "expenses"), {
+      date: serverTimestamp(),
+      category,
+      amount
+    });
+    await loadExpenses();
+  };
+
+  // Add Investment
+  window.addInvestment = async function() {
+    const note = document.getElementById("investmentNote").value;
+    const amount = Number(document.getElementById("investmentAmount").value);
+    if (!note || !amount) return;
+    await addDoc(collection(db, "investments"), {
+      date: serverTimestamp(),
+      note,
+      amount
+    });
+    await loadInvestments();
+  };
+
+  // ====== Local arrays (for rendering) ======
+  let products = [];
+  let sales = [];
+  let expenses = [];
+  let investments = [];
+  let filterType = 'all';
+
+  // ====== UI Update Functions ======
+  function updateProductTable() {
+    const table = document.getElementById("productTable");
+    table.innerHTML = "<tr><th>Product</th><th>Buying Price</th></tr>";
+    products.forEach(p => table.innerHTML += `<tr><td>${p.name}</td><td>${p.price}</td></tr>`);
+  }
+
+  function updateSaleDropdown() {
+    const dropdown = document.getElementById("saleProduct");
+    dropdown.innerHTML = "";
+    products.forEach((p,i) => dropdown.innerHTML += `<option value="${i}">${p.name}</option>`);
+  }
+
+  function updateSalesTable() {
+    const table = document.getElementById("salesTable");
+    table.innerHTML = "<tr><th>Date</th><th>Customer</th><th>Product</th><th>Sale Price</th><th>Profit</th></tr>";
+    sales.forEach(s => table.innerHTML += `<tr><td>${s.date.toLocaleDateString()}</td><td>${s.customer}</td><td>${s.product}</td><td>${s.amount}</td><td>${s.profit}</td></tr>`);
+  }
+
+  function updateExpenseTable() {
+    const table = document.getElementById("expenseTable");
+    table.innerHTML = "<tr><th>Date</th><th>Category</th><th>Amount</th></tr>";
+    expenses.forEach(e => table.innerHTML += `<tr><td>${e.date.toLocaleDateString()}</td><td>${e.category}</td><td>${e.amount}</td></tr>`);
+  }
+
+  function updateInvestmentTable() {
+    const table = document.getElementById("investmentTable");
+    table.innerHTML = "<tr><th>Date</th><th>Note</th><th>Amount</th></tr>";
+    investments.forEach(i => table.innerHTML += `<tr><td>${i.date.toLocaleDateString()}</td><td>${i.note}</td><td>${i.amount}</td></tr>`);
+  }
+
+  // ====== Reports ======
+  window.setFilter = function(type) {
+    filterType = type;
+    generateReport();
+  };
+
+  function filterData(data) {
+    const now = new Date();
+    if(filterType === 'daily') return data.filter(d => d.date.toDateString() === now.toDateString());
+    if(filterType === 'monthly') return data.filter(d => d.date.getMonth() === now.getMonth() && d.date.getFullYear() === now.getFullYear());
+    if(filterType === 'yearly') return data.filter(d => d.date.getFullYear() === now.getFullYear());
+    return data;
+  }
+
+  function generateReport() {
+    const fsales = filterData(sales);
+    const fexpenses = filterData(expenses);
+    const finvestments = filterData(investments);
+    let html = `<h3>${filterType.toUpperCase()} REPORT</h3>`;
+    html += `<p>Total Sales: ${fsales.reduce((s,a)=>s+a.amount,0)}</p>`;
+    html += `<p>Total Profit: ${fsales.reduce((s,a)=>s+a.profit,0)}</p>`;
+    document.getElementById("reportOutput").innerHTML = html;
+  }
+
+  // ====== PDF Export ======
+  window.downloadPDF = function() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    const title = `EtérnaSkin ${filterType.toUpperCase()} Statement`;
+    doc.setFontSize(16);
+    doc.text(title, 14, 15);
+    const fsales = filterData(sales);
+    const fexpenses = filterData(expenses);
+    const finvestments = filterData(investments);
+
+    if(fsales.length > 0) {
+      doc.text("Sales",14,25);
+      doc.autoTable({ startY:30, head:[["Date","Customer","Product","Sale Price","Profit"]],
+        body: fsales.map(s => [s.date.toLocaleDateString(), s.customer, s.product, s.amount, s.profit])
+      });
+    }
+    if(fexpenses.length > 0) {
+      const y = doc.lastAutoTable ? doc.lastAutoTable.finalY+10 : 30;
+      doc.text("Expenses",14,y);
+      doc.autoTable({ startY:y+5, head:[["Date","Category","Amount"]],
+        body: fexpenses.map(e => [e.date.toLocaleDateString(), e.category, e.amount])
+      });
+    }
+    if(finvestments.length > 0) {
+      const y = doc.lastAutoTable ? doc.lastAutoTable.finalY+10 : 30;
+      doc.text("Investments",14,y);
+      doc.autoTable({ startY:y+5, head:[["Date","Note","Amount"]],
+        body: finvestments.map(i => [i.date.toLocaleDateString(), i.note, i.amount])
+      });
+    }
+
+    const totalIncome = fsales.reduce((s,a)=>s+a.amount,0);
+    const totalProfit = fsales.reduce((s,a)=>s+a.profit,0);
+    const totalExpense = fexpenses.reduce((s,a)=>s+a.amount,0);
+    const totalInvestment = finvestments.reduce((s,a)=>s+a.amount,0);
+    const netProfit = totalProfit - totalExpense;
+    const y = doc.lastAutoTable ? doc.lastAutoTable.finalY+10 : 30;
+    doc.text("Summary",14,y);
+    doc.autoTable({
+      startY:y+5,
+      head:[["Total Income","Total Profit","Total Expenses","Total Investments","Net Profit"]],
+      body:[[totalIncome,totalProfit,totalExpense,totalInvestment,netProfit]]
+    });
+    doc.save("eternaSkin_statement.pdf");
+  };
+
+  // ====== Customer Memo PDF ======
+  window.generateCustomerMemo = function() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.setFillColor(255,230,240); // light pink
+    doc.rect(0,0,210,297,'F');
+    const customerName = document.getElementById("customerName").value || "Customer";
+    const fsales = sales.filter(s => s.customer === customerName);
+    if(fsales.length===0){ alert("No sales found for this customer."); return; }
+    doc.setFontSize(18);
+    doc.setTextColor(214,51,132);
+    doc.text(`EtérnaSkin`,105,20,null,null,'center');
+    doc.setFontSize(14);
+    doc.setTextColor(0,0,0);
+    doc.text(`Customer Memo`,105,30,null,null,'center');
+    doc.text(`Customer: ${customerName}`,14,45);
+    doc.autoTable({
+      startY:50,
+      head:[["Product","Price","Profit"]],
+      body: fsales.map(s=>[s.product,s.amount,s.profit]),
+      theme:'grid',
+      headStyles:{fillColor:[214,51,132],textColor:255},
+      alternateRowStyles:{fillColor:[255, 245, 250]}
+    });
+    const totalAmount = fsales.reduce((s,a)=>s+a.amount,0);
+    const totalProfit = fsales.reduce((s,a)=>s+a.profit,0);
+    doc.text(`Total Amount: ${totalAmount}`,14,doc.lastAutoTable.finalY+10);
+    doc.text(`Total Profit: ${totalProfit}`,14,doc.lastAutoTable.finalY+18);
+    doc.setFontSize(12);
+    doc.text("Thank you for shopping with EtérnaSkin!",105,doc.lastAutoTable.finalY+30,null,null,'center');
+    doc.save(`memo_${customerName}.pdf`);
+  };
+
+  // Load data when page starts
+  loadData();
+</script>
+
+</body>
+</html>
